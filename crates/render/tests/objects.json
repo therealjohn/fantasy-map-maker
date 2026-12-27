@@ -1,0 +1,12 @@
+[
+  {"type": "place", "name": "spine", "outline": [[2600, 1500], [4400, 1300], [4900, 2300], [3000, 2500]]},
+  {"type": "route", "kind": "river", "from": [3800, 2500], "to": [4300, 5200], "name": "Silverrun", "width": 44},
+  {"type": "route", "kind": "road", "from": [2600, 3300], "to": [5600, 3500], "name": "King's road"},
+  {"type": "route", "kind": "trail", "from": [5600, 3500], "to": [5900, 2000]},
+  {"type": "add", "objects": [{"kind": "stamp", "image": "town", "at": [4150, 3300], "size": 300, "name": "Oakridge", "shadow": 0.4}, {"kind": "stamp", "image": "castle", "at": [5650, 3350], "size": 340, "shadow": 0.5}, {"kind": "stamp", "image": "ship", "at": [1100, 4600], "size": 260}, {"kind": "stamp", "image": "compass", "at": [7500, 5400], "size": 800}, {"kind": "shape", "rings": [[[4900, 3700], [6200, 3600], [6300, 4700], [5000, 4800]]], "smooth": true, "outline_style": "dashed"}, {"kind": "note", "title": "Hi", "at": [3000, 4300]}]},
+  {"type": "scatter", "images": ["mountain", "mountain-2", "mountain-3", "snow-mountain", "snow-mountain-2"], "area": "spine", "name": "The Spine", "size": [260, 380], "spacing": 190, "shadow": 0.3},
+  {"type": "scatter", "images": ["pine", "pine-2", "pine-3", "oak", "oak-2"], "area": {"center": [4800, 4300], "radius": 900}, "name": "Forest"},
+  {"type": "scatter", "images": ["hill", "hill-2", "rocks"], "area": {"rect": [2300, 3400, 1500, 1200]}, "spacing": 230, "size": [70, 110]},
+  {"type": "add", "objects": [{"kind": "text", "text": "Northreach", "at": [3900, 2900], "style": "Kingdom", "curve": 40}, {"kind": "text", "text": "The Sea of\nSorrows", "at": [1300, 1200], "style": "Sea", "rotation": -12}, {"kind": "shape", "rings": [[[5800, 1500], [7600, 1500], [7600, 2600], [5800, 2600]], [[6200, 1800], [6200, 2300], [7000, 2300], [7000, 1800]]], "fill": {"texture": "sand"}, "fill_opacity": 0.7}]},
+  {"type": "layers", "layers": [{"id": 1, "name": "Grid", "opacity": 0.5, "holds": "grid", "shape": "hex", "size": 300}, {"id": 2, "name": "Objects", "holds": "objects"}, {"id": 3, "name": "Old paper", "opacity": 0.8, "holds": "filter", "adjust": {"saturation": -0.5, "hue": -10}}]}
+]

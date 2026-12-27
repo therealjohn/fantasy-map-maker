@@ -1,0 +1,20 @@
+[package]
+name = "map-render"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+bytemuck = { version = "1.25.2", features = ["derive"] }
+fontdb = "0.24.0"
+i_overlay = "9.5.0"
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "tga", "bmp"] }
+lyon_tessellation = "1"
+map-core = { version = "0.0.1", path = "../core" }
+png = "0.18.1"
+pollster = "1.0.3"
+rustybuzz = "0.20.1"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+webp = { version = "0.3", default-features = false }
+wgpu = "30.0.2"

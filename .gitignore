@@ -1,0 +1,23 @@
+# Built programs, exports and the installer
+/target
+/out
+
+# Files the program makes while a map is open
+.lock
+undone.jsonl
+.thumbs/
+
+# Python
+__pycache__/
+*.pyc
+
+# Editors and the system
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Local settings and secrets
+.env
+.env.*
+/.claude/settings.local.json
