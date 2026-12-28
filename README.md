@@ -13,9 +13,9 @@
 
 [**Download**](https://github.com/therealjohn/fantasy-map-maker/releases/latest) · [Tour](#tour) · [Features](#features) · [Command line](#command-line-and-agents) · [Guide](docs/guide.md) · [Build](#build-from-source)
 
-<img src="docs/images/editor.webp" alt="The editor with the sample map Aldermark open: a stamp catalog on the left, the map in the middle, and stamp settings and layers on the right" width="100%">
+<img src="docs/images/making-a-map.gif" alt="A map being made in the editor: drawing the coast, painting snow, rock, sand and forest, placing mountains, trees and towns, drawing rivers and roads, typing names, then zooming in and moving around" width="100%">
 
-<sub>The editor with <b>Aldermark</b>, a sample map in <a href="maps/aldermark">maps/aldermark</a>.</sub>
+<sub>Making a map like <b>Aldermark</b>, the sample in <a href="maps/aldermark">maps/aldermark</a>, at double speed.</sub>
 
 </div>
 
@@ -45,6 +45,7 @@ It installs for you only, needs no administrator rights, and adds a Start menu s
 - **Stamps:** place one, scatter with a brush, or fill an area. Resize, stretch, recolor, or fade into the ground.
 - **Lines, shapes, labels and notes:** roads, rivers, borders, regions, and secrets only you can see.
 - **Generate:** whole worlds with towns and names, from a seed you can use again.
+- **Work with AI agents:** they connect to the open editor, see your view and selection, and make changes you can undo.
 - **Never lose work:** saves by itself, with full undo history, named versions and drafts.
 - **Export:** PNG, JPEG or WebP at any size up to 16K, or game data with an importer for Unity.
 - **Fast:** drawing runs on the graphics card, and brushes are measured to respond within 16 ms.
@@ -60,7 +61,13 @@ mapmaker check storm-isles                  # look for mistakes, such as towns i
 mapmaker export storm-isles --size 8k --open
 ```
 
-Agents can use the command line or the built-in MCP server. Each change is one step with the agent's name on it, so you can undo it or try it as a draft first. See [Working with AI agents](docs/ai-agents.md).
+The editor has an MCP server built in. Connect Claude Code or another agent, and it can see what you're looking at, point things out, and change the map beside you:
+
+```powershell
+claude mcp add --transport http --scope user mapmaker http://127.0.0.1:4747/mcp
+```
+
+Each change is one step with the agent's name on it, so you can undo it or try it as a draft first. See [Working with AI agents](docs/ai-agents.md).
 
 The installer puts `mapmaker.exe` in `%LOCALAPPDATA%\Programs\Fantasy Map Maker`. Add that folder to your `PATH` to use it from any terminal.
 
@@ -81,7 +88,7 @@ cargo test --release --workspace                           # tests
 | `crates/core` | The map as a list of commands, undo, saving |
 | `crates/render` | Drawing and export, shared by everything |
 | `crates/cli` | `mapmaker` command line and MCP server |
-| `crates/editor` | Desktop editor |
+| `crates/editor` | Desktop editor, with the MCP server agents connect to |
 | `crates/setup` | The installer |
 | `importers/unity` | Loads game data into Unity |
 | `art-source` | Scripts and pictures behind the starter art |

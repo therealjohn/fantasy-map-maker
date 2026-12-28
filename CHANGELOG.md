@@ -11,5 +11,6 @@ The first release, for Windows.
 - 46 hand-drawn starter stamps, and your own textures and stamps
 - Nameplates, small capitals and labels that follow a curve
 - World generator with mountains, forests, rivers, towns and names
-- Command line and MCP server, so AI agents can work on the same maps
+- MCP server in the editor, so AI agents can see your view and selection, point things out and change the map beside you
+- Command line that does everything the editor does to a map
 - Export up to 16K, and game data with a Unity importer

@@ -23,6 +23,8 @@ pub struct Memory {
     stamp_size: f32,
     text_style: String,
     snap: bool,
+    /// Agents may connect to the editor.
+    pub agents: bool,
 }
 
 impl Default for Memory {
@@ -30,7 +32,7 @@ impl Default for Memory {
         Memory {
             map: None, window: [1600.0, 960.0], maximized: false, side: "Layers".into(), land_size: 220.0, land_rough: 0.8, bay_size: 150.0, brush_size: 200.0, brush_rough: 0.6,
             brush: map_core::PaintStyle { fill: map_core::Fill::texture("forest"), opacity: 0.95, softness: 0.6 },
-            smoothing: 0.0, pen_size: true, stamps: ["pine", "pine-2", "pine-3", "pine-4", "pine-5", "pine-6"].map(str::to_owned).to_vec(), stamp_size: 130.0, text_style: "City".into(), snap: false,
+            smoothing: 0.0, pen_size: true, stamps: ["pine", "pine-2", "pine-3", "pine-4", "pine-5", "pine-6"].map(str::to_owned).to_vec(), stamp_size: 130.0, text_style: "City".into(), snap: false, agents: true,
         }
     }
 }
@@ -76,6 +78,7 @@ impl Editor {
             stamp_size: self.objects.size,
             text_style: self.objects.text_style.clone(),
             snap: self.objects.snap,
+            agents: self.agents.allowed,
         }
     }
 
@@ -93,6 +96,7 @@ impl Editor {
         self.hand.smoothing = within(m.smoothing, 0.0, 1.0);
         self.hand.pen_size = m.pen_size;
         self.objects.snap = m.snap;
+        self.agents.allowed = m.agents;
         let library = self.catalog.library.clone();
         let brush = map_core::PaintStyle { opacity: within(m.brush.opacity, 0.0, 1.0), softness: within(m.brush.softness, 0.0, 1.0), ..m.brush.clone() };
         match brush.fill.uses() {

@@ -4,7 +4,9 @@ use map_core::{Map, Rect, geometry::Point, intent::Which};
 
 /// For a map of this size, `n` numbers that take turns along x and y, such as "100,200" or "50%,25%".
 pub fn numbers(s: &str, n: usize, size: [f32; 2]) -> Result<Vec<f32>, String> {
-    let parts: Vec<&str> = s.split(',').map(str::trim).collect();
+    let s = s.trim();
+    let inner = s.strip_prefix('[').and_then(|s| s.strip_suffix(']')).unwrap_or(s); // as programs write lists
+    let parts: Vec<&str> = inner.split(',').map(str::trim).collect();
     let read = |(i, p): (usize, &&str)| match p.strip_suffix('%') {
         Some(v) => v.trim().parse::<f32>().ok().map(|v| v / 100.0 * size[i % 2]),
         None => p.parse().ok(),
@@ -49,6 +51,8 @@ mod tests {
         let mut map = Map::new("Test");
         assert_eq!(read(&map, "0,0,50%,100%"), Ok(Rect { min: [0.0; 2], max: [4096.0, 6144.0] }));
         assert_eq!(read(&map, "100, 200, 300, 400"), Ok(Rect { min: [100.0, 200.0], max: [400.0, 600.0] }));
+        assert_eq!(read(&map, "[100, 200, 300, 400]"), read(&map, "100,200,300,400"));
+        assert!(read(&map, "[[1, 2], [3, 4]]").is_err(), "two corners aren't a corner and a size");
         assert!(read(&map, "0,0,9000,10").is_err() && read(&map, "north").is_err());
         map.apply(map_core::Command::Place { name: "North".into(), outline: vec![[1000.0, 1000.0], [2000.0, 1000.0], [2000.0, 2000.0]] }).unwrap();
         assert_eq!(read(&map, "north"), Ok(Rect { min: [600.0, 600.0], max: [2400.0, 2400.0] }));

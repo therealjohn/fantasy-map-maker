@@ -1,16 +1,26 @@
-//! The Agents tab: what agents did and are doing, pausing them, and looking at their drafts.
+//! The Agents tab: connecting agents, what they did and are doing, pausing them, and looking at their drafts.
+//! Also shows on the map what they changed and pointed out.
 
-use crate::{Editor, history::ago, theme};
+use crate::{Chosen, Editor, history::ago, layers, server::Server, theme};
 use eframe::egui::*;
 use egui_phosphor::regular as icon;
 use map_core::{Command, Map, StepInfo, file::MapFile, together::{self, Draft}};
 use map_render::{export, library::Library};
+use mapmaker::mcp::Now;
 use std::{sync::{Arc, mpsc}, time::{Duration, Instant}};
 
 /// How often to look for new drafts while the tab is open.
 const LOOK_EVERY: Duration = Duration::from_secs(1);
 /// Width of each picture when comparing.
 const WIDTH: u32 = 1400;
+/// How long the outline of what an agent just changed stays, in seconds.
+const FLASH: f32 = 2.5;
+/// An agent that asked for something this recently is at work.
+const BUSY: Duration = Duration::from_secs(120);
+/// How long a button says that it copied something, in seconds.
+const COPIED: f64 = 1.5;
+/// How long the mouse must stay in one spot to have meant it, in seconds.
+const REST: f64 = 0.4;
 
 type Pictures = Result<[ColorImage; 2], String>;
 
@@ -20,6 +30,13 @@ pub struct Agents {
     drafts: Vec<(Draft, usize)>,
     looked: Option<Instant>,
     comparing: Option<Compare>,
+    /// Whether the person lets agents connect.
+    pub allowed: bool,
+    /// Only this port will do. Otherwise the usual one, or one near it.
+    pub port: Option<u16>,
+    server: Option<Server>,
+    problem: String,
+    changed: Option<(map_core::Rect, Instant)>,
 }
 
 struct Compare {
@@ -56,9 +73,174 @@ impl Agents {
     pub fn new(folder: &std::path::Path) -> Agents {
         Agents { paused: together::is_paused(folder), ..Agents::default() }
     }
+
+    /// Starts or stops the server that agents connect to.
+    pub fn connect(&mut self, ctx: &Context, on: bool) {
+        (self.allowed, self.server, self.problem) = (on, None, String::new());
+        if on {
+            match Server::start(ctx, self.port) {
+                Ok(s) => self.server = Some(s),
+                Err(e) => self.problem = e,
+            }
+        }
+    }
+
+    /// Agents stay connected when another map is opened.
+    pub fn keep_connection(&mut self, old: &mut Agents) {
+        (self.allowed, self.port, self.server, self.problem) = (old.allowed, old.port, old.server.take(), std::mem::take(&mut old.problem));
+    }
+
+    /// The agent that is at work now.
+    pub fn busy_one(&self) -> Option<String> {
+        self.server.as_ref()?.agents().into_iter().find(|a| a.1 < BUSY).map(|a| a.0)
+    }
+
+    /// Outlines what an agent just did for a moment.
+    pub fn just_changed(&mut self, map: &Map, commands: &[Command]) {
+        self.changed = where_is(map, commands).map(|r| (r, Instant::now()));
+    }
+}
+
+/// Keeps a place inside the part of the map that is worth seeing around it.
+fn with_room(r: map_core::Rect, map: [f32; 2]) -> [[f32; 2]; 2] {
+    let (mut min, mut max) = (r.min, r.max);
+    for i in 0..2 {
+        let more = (1000.0 - (max[i] - min[i])).max(0.0) / 2.0;
+        (min[i], max[i]) = ((min[i] - more).max(0.0), (max[i] + more).min(map[i]));
+    }
+    [min, max]
 }
 
 impl Editor {
+    /// Remembers what the person points at with the mouse, so that they can say "here" to an agent.
+    /// Merely crossing the map on the way to another window doesn't count.
+    pub fn note_pointer(&mut self, ctx: &Context, p: Pos2, at: [f32; 2]) {
+        let (now, pressed) = ctx.input(|i| (i.time, i.pointer.any_pressed()));
+        if p.distance(self.resting.0) > 4.0 {
+            self.resting = (p, now);
+        }
+        let size = self.doc.map.size();
+        if (pressed || now - self.resting.1 >= REST) && (0..2).all(|i| (0.0..=size[i]).contains(&at[i])) {
+            self.pointed = Some(at);
+        }
+    }
+
+    /// Lets connected agents know what is on screen, and moves the view if one asked for it.
+    pub fn tell_agents(&mut self) {
+        let Some(server) = &self.agents.server else { return };
+        let layer = match self.layer {
+            Chosen::Upper(id) => self.doc.map.scene().layers.iter().find(|l| l.id == id).map_or_else(String::new, |l| l.name.clone()),
+            Chosen::Ground(l) => layers::ground_name(&self.doc.map.look(), l),
+            Chosen::Base => "Base color".into(),
+        };
+        let folder = std::path::absolute(self.doc.folder()).unwrap_or_else(|_| self.doc.folder().into());
+        let chosen = self.objects.chosen.iter().copied().collect();
+        // Settings being dragged and strokes being drawn aren't in the file yet.
+        let saved = self.doc.saved() && self.drawing.is_none() && !self.objects.dragging();
+        server.tell(Now { folder, view: self.view, tool: format!("{:?}", self.tool), layer, selected: chosen, pointer: self.pointed }, saved);
+        if self.drawing.is_none() && !self.objects.dragging() && self.shape.is_empty() && let Some(r) = server.go_to() {
+            let room = with_room(r, self.doc.map.size());
+            let seen = (0..2).all(|i| r.min[i] >= self.view.min[i] && r.max[i] <= self.view.max[i]);
+            // On a view of the whole map, a town is in sight but too small to make out.
+            let tiny = room[1][0] - room[0][0] < 0.25 * (self.view.max[0] - self.view.min[0]);
+            if !seen || tiny {
+                self.zoom_to(&room);
+            }
+        }
+    }
+
+    /// Draws what agents just changed and what they pointed out.
+    pub fn agent_marks(&mut self, ctx: &Context, painter: &Painter, on_screen: impl Fn([f32; 2]) -> Pos2) {
+        let outline = |r: &map_core::Rect, shown: f32| {
+            let shape = Rect::from_min_max(on_screen(r.min), on_screen(r.max));
+            // A single point, or something tiny on screen, still gets a ring one can see.
+            let shape = shape.expand2((vec2(28.0, 28.0) - shape.size()).max(Vec2::ZERO) / 2.0);
+            let round = 10.0_f32.min(shape.width().min(shape.height()) / 2.0);
+            painter.rect_stroke(shape, round, Stroke::new(4.0, Color32::from_black_alpha(110).gamma_multiply(shown)), StrokeKind::Middle);
+            painter.rect_stroke(shape, round, Stroke::new(2.0, theme::PICK.gamma_multiply(shown)), StrokeKind::Middle);
+            shape
+        };
+        if let Some((r, when)) = &self.agents.changed {
+            let left = FLASH - when.elapsed().as_secs_f32();
+            if left > 0.0 {
+                outline(r, left.min(1.0));
+                ctx.request_repaint();
+            } else {
+                self.agents.changed = None;
+            }
+        }
+        let marks = self.agents.server.as_ref().map(Server::marks).unwrap_or_default();
+        let (mut close, mut go) = (None, None);
+        for m in &marks {
+            let shape = outline(&m.mark.area, 1.0);
+            let in_view = self.map_area.contains(shape.center());
+            // Kept inside the map view, so a place out of sight is still noticed at the edge.
+            let at = Area::new(Id::unique(("pointed out", m.id))).order(Order::Middle).pivot(Align2::CENTER_BOTTOM).fixed_pos(shape.center_top() - vec2(0.0, 8.0)).constrain_to(self.map_area.shrink(8.0));
+            at.show(ctx, |ui| {
+                Frame::new().fill(theme::RAISED).stroke(Stroke::new(1.0, theme::PICK)).corner_radius(8.0).inner_margin(Margin::symmetric(10, 6)).show(ui, |ui| {
+                    ui.set_max_width(300.0);
+                    ui.horizontal(|ui| {
+                        ui.vertical(|ui| {
+                            ui.set_max_width(220.0);
+                            ui.label(RichText::new(&m.mark.by).small().color(theme::MUTED));
+                            if !m.mark.note.is_empty() {
+                                ui.label(RichText::new(&m.mark.note).color(theme::TEXT));
+                            }
+                        });
+                        if !in_view && theme::icon_button(ui, icon::CROSSHAIR, "Go there", true).clicked() {
+                            go = Some(m.mark.area);
+                        }
+                        if theme::icon_button(ui, icon::X, "Close", true).clicked() {
+                            close = Some(m.id);
+                        }
+                    });
+                });
+            });
+        }
+        if let (Some(id), Some(s)) = (close, &self.agents.server) {
+            s.close_mark(id);
+        }
+        if let Some(r) = go {
+            self.zoom_to(&with_room(r, self.doc.map.size()));
+        }
+    }
+
+    /// How an agent connects, and which ones are connected.
+    fn connection_card(&mut self, ui: &mut Ui) {
+        let mut allowed = self.agents.allowed;
+        let agents = self.agents.server.as_ref().map(Server::agents).unwrap_or_default();
+        card(ui, |ui| {
+            ui.checkbox(&mut allowed, "Let agents connect").on_hover_text("Runs an MCP server while the editor is open. Only programs on this computer can reach it.");
+            for (name, last) in &agents {
+                let (color, when) = if *last < BUSY { (theme::TEXT, "active now".to_owned()) } else { (theme::MUTED, format!("{} min ago", last.as_secs() / 60)) };
+                ui.label(RichText::new(format!("{}  {name}, {when}", icon::PLUGS_CONNECTED)).small().color(color));
+            }
+            if !self.agents.problem.is_empty() {
+                ui.label(RichText::new(format!("Agents can't connect: {}", self.agents.problem)).small().color(theme::DANGER));
+            }
+            let Some(address) = self.agents.server.as_ref().map(Server::address) else { return };
+            CollapsingHeader::new(RichText::new("How to connect").small()).default_open(agents.is_empty()).show(ui, |ui| {
+                let copy = |ui: &mut Ui, what: &str, hint: &str, text: String| {
+                    let (id, now) = (ui.scope_id().with(what), ui.input(|i| i.time));
+                    let copied = ui.data(|d| d.get_temp::<f64>(id)).is_some_and(|t| now - t < COPIED);
+                    let face = if copied { format!("{}  Copied", icon::CHECK) } else { format!("{}  {what}", icon::COPY) };
+                    if ui.add(Button::new(face).min_size(vec2(172.0, 0.0))).on_hover_text(hint).clicked() {
+                        ui.ctx().copy_text(text);
+                        ui.data_mut(|d| d.insert_temp(id, now));
+                        ui.ctx().request_repaint_after(Duration::from_secs_f64(COPIED));
+                    }
+                };
+                ui.label(RichText::new(&address).small().monospace().color(theme::TEXT));
+                copy(ui, "Copy address", "For apps that ask for the address of an MCP server", address.clone());
+                copy(ui, "Copy for Claude Code", "A command to run once in a terminal. Then start Claude Code", format!("claude mcp add --transport http --scope user mapmaker {address}"));
+                copy(ui, "Copy for other apps", "Settings to add to the app's MCP settings", format!("{{ \"mcpServers\": {{ \"mapmaker\": {{ \"type\": \"http\", \"url\": \"{address}\" }} }} }}"));
+            });
+        });
+        if allowed != self.agents.allowed {
+            self.agents.connect(ui.ctx(), allowed);
+        }
+    }
+
     fn look_for_drafts(&mut self) {
         let folder = self.doc.folder().to_owned();
         self.agents.paused = together::is_paused(&folder);
@@ -89,6 +271,8 @@ impl Editor {
         });
         ui.add_space(4.0);
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            self.connection_card(ui);
+            ui.add_space(6.0);
             if !self.agents.drafts.is_empty() {
                 theme::title(ui, "Drafts");
                 for (d, steps) in &self.agents.drafts {
@@ -114,7 +298,7 @@ impl Editor {
             let map = &self.doc.map;
             let steps: Vec<_> = map.history().enumerate().rev().filter(|(_, (info, _))| !info.by.is_empty()).take(100).map(|(i, (info, title))| (i, info.clone(), title)).collect();
             if steps.is_empty() {
-                ui.label(RichText::new("Nothing yet. Agents use the mapmaker command line or its MCP server; the README shows how to connect one.").small().color(theme::MUTED));
+                ui.label(RichText::new("Nothing yet. What agents change is listed here.").small().color(theme::MUTED));
             }
             for (i, info, title) in steps {
                 let recent = StepInfo::now("", "").time.saturating_sub(info.time) < 30;

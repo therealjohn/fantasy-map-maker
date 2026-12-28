@@ -22,12 +22,14 @@ mod objects;
 mod palette;
 mod screen;
 mod script;
+mod server;
 mod shelf;
 mod theme;
 mod toast;
 mod welcome;
 
 use eframe::egui::*;
+use egui_winit as _; // see Cargo.toml
 use egui_phosphor::regular as icon;
 use catalog::{Catalog, Then};
 use closeup::CloseUp;
@@ -181,6 +183,9 @@ struct Editor {
     agents: agents::Agents,
     /// The part of the map on screen.
     view: map_core::Rect,
+    /// Where the mouse last clicked or rested on the map, and where it is resting now, since when.
+    pointed: Option<[f32; 2]>,
+    resting: (Pos2, f64),
     /// Last point added to the stroke being drawn.
     drawing: Option<[f32; 2]>,
     strokes_started: u32,
@@ -279,6 +284,8 @@ impl Editor {
             exporter: exporter::Exporter::new(folder),
             agents: agents::Agents::new(folder),
             view,
+            pointed: None,
+            resting: (Pos2::ZERO, 0.0),
             erasing: false,
             brush_size: 200.0,
             brush_rough: 0.6,
@@ -313,6 +320,7 @@ impl Editor {
                 next.recall(&self.memory());
                 next.memory_file = self.memory_file.take();
                 next.script = self.script.take();
+                next.agents.keep_connection(&mut self.agents);
                 next.remember();
                 self.close.clear();
                 self.screen.free(&self.state);
@@ -688,6 +696,7 @@ impl Editor {
                     let (info, commands) = self.doc.map.step(n - 1);
                     if !info.by.is_empty() {
                         self.message = format!("{}: {}", info.by, map_core::step_title(info, commands));
+                        self.agents.just_changed(&self.doc.map, commands);
                     }
                 }
             }
@@ -1404,6 +1413,9 @@ impl Editor {
             if self.agents.paused {
                 ui.label(RichText::new("Agents paused").small().color(theme::TEXT));
                 ui.separator();
+            } else if let Some(name) = self.agents.busy_one() {
+                ui.label(RichText::new(format!("{}  {name} is connected", icon::PLUGS_CONNECTED)).small().color(theme::TEXT));
+                ui.separator();
             }
             if self.show != Show::ALL {
                 ui.label(RichText::new("Some items hidden").small().color(theme::TEXT));
@@ -1630,7 +1642,9 @@ impl Editor {
             painter.add(Shape::closed_line(line.clone(), Stroke::new(3.5, Color32::from_black_alpha(140))));
             painter.add(Shape::closed_line(line, Stroke::new(1.5, Color32::WHITE)));
         }
+        self.agent_marks(ui.ctx(), &painter, on_screen);
         if let Some(p) = pointer.filter(|p| rect.contains(*p) && r.contains_pointer()) {
+            self.note_pointer(ui.ctx(), p, to_map(p));
             let placing = self.tool.is_for_objects() && self.tool != Tool::Select;
             if !panning && (placing || drawable && (shaping || self.picking)) {
                 ui.set_cursor_icon(CursorIcon::Crosshair);
@@ -1725,6 +1739,7 @@ impl eframe::App for Editor {
             }
             self.map_view(ui);
         });
+        self.tell_agents();
         self.welcome_card(&ctx);
         self.show_toast(&ctx);
         self.catalog.overlay(&ctx);
@@ -1733,6 +1748,9 @@ impl eframe::App for Editor {
         self.compare_window(&ctx);
         self.palette_window(&ctx);
         self.keys_window(&ctx);
+        if let Some(s) = &self.script {
+            s.draw_pointer(&ctx);
+        }
         autotest::run(self, &ctx, frame);
     }
 }
@@ -1781,10 +1799,10 @@ fn usual_map(last: Option<&Path>) -> PathBuf {
 }
 
 fn main() -> eframe::Result {
-    // mapmaker-editor [map folder] [--autotest output-folder] [--script steps.txt output-folder] [--memory settings.json]
+    // mapmaker-editor [map folder] [--autotest output-folder] [--script steps.txt output-folder] [--memory settings.json] [--port number]
     let mut args = std::env::args().skip(1);
     let (mut folder, mut auto) = (None, None);
-    let (mut script, mut memory_file) = (None, None);
+    let (mut script, mut memory_file, mut port) = (None, None, None);
     let opening = std::time::Instant::now();
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -1800,16 +1818,24 @@ fn main() -> eframe::Result {
                 }
             }
             "--memory" => memory_file = args.next().map(PathBuf::from),
+            "--port" => match args.next().and_then(|p| p.parse().ok()) {
+                Some(p) => port = Some(p),
+                None => {
+                    eprintln!("--port needs a number");
+                    std::process::exit(2);
+                }
+            },
             _ => folder = Some(PathBuf::from(a)),
         }
     }
-    let memory_file = memory_file.or_else(|| memory::usual_file(auto.is_some() || script.is_some()));
+    let testing = auto.is_some() || script.is_some();
+    let memory_file = memory_file.or_else(|| memory::usual_file(testing));
     let memory = memory::Memory::read(memory_file.as_deref());
     let folder = folder.unwrap_or_else(|| usual_map(memory.map.as_deref()));
     let window = if memory.window.iter().all(|v| (600.0..10_000.0).contains(v)) { memory.window } else { [1600.0, 960.0] };
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png")).expect("the icon can be read");
     let mut options = eframe::NativeOptions {
-        viewport: ViewportBuilder::default().with_title("Fantasy Map Maker").with_icon(icon).with_inner_size(window).with_maximized(memory.maximized).with_active(auto.is_none() && script.is_none()),
+        viewport: ViewportBuilder::default().with_title("Fantasy Map Maker").with_icon(icon).with_inner_size(window).with_maximized(memory.maximized).with_active(!testing),
         persist_window: false,
         centered: true,
         ..Default::default()
@@ -1831,6 +1857,9 @@ fn main() -> eframe::Result {
             editor.memory_file = memory_file;
         }
         editor.script = script;
+        editor.agents.port = port;
+        // Two editors being tested must not get in each other's way.
+        editor.agents.connect(&cc.egui_ctx, port.is_some() || (memory.agents && !testing));
         Ok(Box::new(editor))
     }))
 }

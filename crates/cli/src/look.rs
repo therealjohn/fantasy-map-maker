@@ -140,6 +140,23 @@ pub fn inspect(map: &Map, folder: &Path, ask: &Ask) -> Result<Value, String> {
     }))
 }
 
+/// An area as the tools take it.
+pub fn area(r: Rect) -> String {
+    let [x, y] = r.min.map(f32::round);
+    format!("{x},{y},{},{}", (r.max[0] - x).floor().max(1.0), (r.max[1] - y).floor().max(1.0))
+}
+
+/// What the person using the editor has in front of them.
+pub fn at_editor(map: &Map, folder: &str, now: &crate::mcp::Now) -> Value {
+    let chosen: Vec<_> = now.selected.iter().filter_map(|id| map.scene().objects.get(id)).collect();
+    json!({
+        "map": folder, "name": map.settings.name, "version": map.version(), "size": map.size(),
+        "view": area(now.view), "tool": now.tool, "layer": now.layer,
+        "selected_count": chosen.len(), "selected": chosen.iter().take(MOST).map(|o| brief(map, o)).collect::<Vec<_>>(),
+        "mouse": now.pointer.map(round), "paused": map_core::together::is_paused(&now.folder),
+    })
+}
+
 /// Adds the ids of objects and the outlines of places to a copy of the map, above everything else.
 /// `scale` is map units per pixel, so the writing is the same size in every view.
 pub fn annotate(map: &Map, view: Rect, scale: f32, ids: bool, places: bool) -> Result<Map, String> {
