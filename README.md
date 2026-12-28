@@ -98,6 +98,8 @@ Testing and releasing are described in [CONTRIBUTING.md](CONTRIBUTING.md). Chang
 
 ## Credits and license
 
+Inspired by [Inkarnate](https://inkarnate.com), a wonderful fantasy map maker that runs in your browser. If you want a polished tool with a large library of art, I recommend it. This project is separate and not affiliated with Inkarnate.
+
 Built with [egui](https://github.com/emilk/egui) and [wgpu](https://github.com/gfx-rs/wgpu). Note icons are from [Phosphor Icons](https://phosphoricons.com) (MIT). Where the starter art comes from is described in [its folder](crates/render/assets/README.md).
 
-This is a private project. All rights reserved.
+All rights reserved.
