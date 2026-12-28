@@ -1,3 +1,7 @@
 # The picture tests use a lot of graphics memory, so only a few may run at once.
 [env]
 RUST_TEST_THREADS = "3"
+
+# The programs carry Microsoft's C++ runtime inside, so they start on a computer that doesn't have it.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

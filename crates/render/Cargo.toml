@@ -10,7 +10,7 @@ fontdb = "0.24.0"
 i_overlay = "9.5.0"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "tga", "bmp"] }
 lyon_tessellation = "1"
-map-core = { version = "0.0.1", path = "../core" }
+map-core = { path = "../core" }
 png = "0.18.1"
 pollster = "1.0.3"
 rustybuzz = "0.20.1"

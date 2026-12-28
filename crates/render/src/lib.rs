@@ -221,11 +221,13 @@ pub struct Area {
 }
 
 impl Gpu {
-    /// Opens the graphics card without a window.
+    /// Opens the graphics card without a window. With MAPMAKER_SOFTWARE set, the processor draws
+    /// instead, for computers without a graphics card, such as build servers.
     pub fn headless(tiles: &[Tile]) -> Result<Gpu, String> {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
+            force_fallback_adapter: std::env::var_os("MAPMAKER_SOFTWARE").is_some(),
             ..Default::default()
         }))
         .map_err(|e| format!("no usable graphics card: {e}"))?;
